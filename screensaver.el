@@ -200,15 +200,15 @@ The function should return non-nil if it changed anything."
 	    (when screensaver-image
 	      (let ((file (funcall screensaver-image nil)))
 		(when (file-exists-p file)
-		  (screensaver--display-image (funcall screensaver-image nil)
+		  (screensaver--display-image file
 					      x id width height
 					      (lambda ()
 						event-triggered)))))
 	    (while (not event-triggered)
 	      (sleep-for 0.1)
-	      ;; Allow updating every fifth second.
+	      ;; Allow updating every second.
 	      (when (and (> (- (float-time) start) 1)
-			 (zerop (mod (cl-incf times) 50)))
+			 (zerop (mod (cl-incf times) 10)))
 		(when-let ((file (funcall screensaver-image
 					  (- (float-time) start))))
 		  (when (file-exists-p file)
