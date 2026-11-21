@@ -402,11 +402,9 @@ The function should return non-nil if it changed anything."
 		      :class xcb:WindowClass:InputOutput
 		      :visual 0
 		      :value-mask (logior xcb:CW:EventMask
-					  ;; Without the following mask,
-					  ;;the background of the window
-					  ;;will be blank (transparent).
-					  ;;xcb:CW:BackPixel
+					  xcb:CW:BackingStore
 					  xcb:CW:OverrideRedirect)
+		      :backing-store xcb:BackingStore:Always
 		      :event-mask (logior xcb:EventMask:Exposure
 					  xcb:EventMask:ButtonPress
 					  xcb:EventMask:ButtonRelease
