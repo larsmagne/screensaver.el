@@ -172,6 +172,64 @@ The function should return non-nil if it changed anything."
 		     :focus id
 		     :time xcb:Time:CurrentTime)))
 
+(defun screensaver--random-chunks (x y width height budget max-size)
+  "Divide a rectangle into at most BUDGET randomly sized chunks.
+The rectangle is at X, Y and is WIDTH by HEIGHT pixels.  No chunk is
+wider or taller than MAX-SIZE.  Return a list of (X Y WIDTH HEIGHT)
+elements that cover the rectangle exactly, without overlaps.
+BUDGET must be at least the number of MAX-SIZE squares needed to
+cover the rectangle."
+  (cl-flet ((needed (w h) (* (ceiling w max-size) (ceiling h max-size))))
+    (if (or (= budget 1)
+	    ;; Don't keep cutting up pieces that are already small.
+	    (and (= (needed width height) 1)
+		 (< (max width height) 60)))
+	(list (list x y width height))
+      (let (horizontal cut w1 h1 w2 h2)
+	(cl-flet ((try (horiz pos)
+		    (setq horizontal horiz
+			  cut pos
+			  w1 (if horiz pos width)
+			  h1 (if horiz height pos)
+			  w2 (if horiz (- width pos) width)
+			  h2 (if horiz height (- height pos)))
+		    (<= (+ (needed w1 h1) (needed w2 h2)) budget)))
+	  ;; Try some random cuts, mostly across the longer side, 20-80%
+	  ;; of the way along.
+	  (unless (cl-loop repeat 10
+			   for horiz = (< (random (+ (* width width)
+						     (* height height)))
+					  (* width width))
+			   for size = (if horiz width height)
+			   thereis (try horiz
+					(max 1 (+ (/ size 5)
+						  (random (max 1 (/ (* size 3) 5)))))))
+	    ;; The budget is too tight for those, so pick a cut that
+	    ;; doesn't increase the number of chunks needed.
+	    (let* ((horiz (> width max-size))
+		   (size (if horiz width height))
+		   (n (ceiling size max-size))
+		   (slack (- (* n max-size) size)))
+	      (try horiz (- (* (1+ (random (1- n))) max-size)
+			    (random (1+ slack)))))))
+	;; Hand out the spare budget randomly, weighted by area.
+	(let* ((need1 (needed w1 h1))
+	       (need2 (needed w2 h2))
+	       (extra (cl-loop repeat (- budget need1 need2)
+			       count (< (random (* width height)) (* w1 h1)))))
+	  (nconc (screensaver--random-chunks
+		  x y w1 h1 (+ need1 extra) max-size)
+		 (screensaver--random-chunks
+		  (if horizontal (+ x cut) x)
+		  (if horizontal y (+ y cut))
+		  w2 h2 (- budget need1 extra) max-size)))))))
+
+(defun screensaver--shuffle (list)
+  "Return the elements of LIST in random order."
+  (mapcar #'cdr
+	  (sort (mapcar (lambda (elem) (cons (random) elem)) list)
+		#'car-less-than-car)))
+
 (defun screensaver--activate ()
   (let ((start (float-time))
 	(times 0)
@@ -195,8 +253,9 @@ The function should return non-nil if it changed anything."
 	      ;; saving the screen when something happens (button
 	      ;; presses, mouse moves and key presses).
 	      (xcb:+event x event
-			  (lambda (&rest _)
-			    (setq event-triggered t))))
+			  (lambda (&rest event)
+			    (setq event-triggered nil))))
+	    (run-at-time 20 nil (lambda () (setq event-triggered t)))
 	    (when screensaver-image
 	      (let ((file (funcall screensaver-image nil)))
 		(when (file-exists-p file)
@@ -256,22 +315,13 @@ The function should return non-nil if it changed anything."
       ;; Transfer the data to the X server in chunks, since we can't do
       ;; it in one go.
       (xcb:+request+reply x (make-instance 'xcb:bigreq:Enable))
-      (let* ((chunk-size 255)
-	     (chunks
-	      ;; First collect all the chunk positions...
-	      (cl-loop for x-offset from 0 upto width by chunk-size
-		       append (cl-loop for y-offset from 0
-				       upto height by chunk-size
-				       collect (cons x-offset y-offset)))))
-	;; ... so that we can randomise them.
-	(let ((rchunks nil))
-	  (while chunks
-	    (push (elt chunks (random (length chunks))) rchunks)
-	    (setq chunks (delq (car rchunks) chunks)))
-	  (setq chunks rchunks))
-	(cl-loop for (x-offset . y-offset) in chunks
-		 for chunk-width = (min chunk-size (- width x-offset))
-		 for chunk-height = (min chunk-size (- height y-offset))
+      (let* ((max-size 255)
+	     (min-chunks (* (ceiling width max-size)
+			    (ceiling height max-size))))
+	(cl-loop for (x-offset y-offset chunk-width chunk-height)
+		 in (screensaver--shuffle
+		     (screensaver--random-chunks
+		      0 0 width height (* 3 min-chunks) max-size))
 		 while (not (funcall stop-callback))
 		 do
 		 (sit-for 0.01)
