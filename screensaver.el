@@ -254,8 +254,7 @@ cover the rectangle."
 	      ;; presses, mouse moves and key presses).
 	      (xcb:+event x event
 			  (lambda (&rest event)
-			    (setq event-triggered nil))))
-	    (run-at-time 20 nil (lambda () (setq event-triggered t)))
+			    (setq event-triggered t))))
 	    (when screensaver-image
 	      (let ((file (funcall screensaver-image nil)))
 		(when (file-exists-p file)
